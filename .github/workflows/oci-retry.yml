@@ -2,7 +2,7 @@ name: OCI Ampere A1 Retry
 
 on:
   schedule:
-   - cron: '3,11,19,27,35,43,51,58 * * * *'
+    - cron: '3,11,19,27,35,43,51,58 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -84,7 +84,6 @@ jobs:
           set -e
 
           echo "Launch step exit code: $LAUNCH_RC"
-          echo "$LAUNCH_OUT"
 
           if [ "$LAUNCH_RC" -eq 0 ]; then
             echo "Instance launch accepted by OCI."
@@ -94,6 +93,8 @@ jobs:
               --assignee LeoTomy || true
             exit 0
           fi
+
+          echo "$LAUNCH_OUT"
 
           if echo "$LAUNCH_OUT" | grep -qiE "OutOfHostCapacity|InternalError|TooManyRequests"; then
             echo "Capacity unavailable right now. Will retry on next 5-minute schedule."
