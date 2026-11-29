@@ -2,7 +2,7 @@ name: OCI Ampere A1 Retry
 
 on:
   schedule:
-    - cron: '*/5 * * * *'
+   - cron: '3,11,19,27,35,43,51,58 * * * *'
   workflow_dispatch:
 
 permissions:
