@@ -1,4 +1,33 @@
-- name: Check Existing Instance or Launch 1 OCPU / 6 GB
+name: OCI Ampere A1 Retry
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+jobs:
+  launch-arm:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install OCI CLI
+        run: pip install --quiet oci-cli
+
+      - name: Configure OCI Credentials
+        run: |
+          mkdir -p ~/.oci
+          printf "%s\n" "${{ secrets.OCI_KEY_CONTENT }}" > ~/.oci/oci_api_key.pem
+          chmod 600 ~/.oci/oci_api_key.pem
+          cat << 'EOF' > ~/.oci/config
+          [DEFAULT]
+          user=${{ secrets.OCI_USER }}
+          fingerprint=${{ secrets.OCI_FINGERPRINT }}
+          tenancy=${{ secrets.OCI_TENANCY }}
+          region=${{ secrets.OCI_REGION }}
+          key_file=~/.oci/oci_api_key.pem
+          EOF
+          chmod 600 ~/.oci/config
+
+      - name: Check Existing Instance or Launch 1 OCPU / 6 GB
         run: |
           EXISTING=$(oci compute instance list \
             --compartment-id "${{ secrets.OCI_TENANCY }}" \
