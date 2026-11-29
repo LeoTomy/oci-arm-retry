@@ -5,6 +5,9 @@ on:
     - cron: '*/5 * * * *'
   workflow_dispatch:
 
+permissions:
+  issues: write
+
 jobs:
   launch-arm:
     runs-on: ubuntu-latest
@@ -35,6 +38,7 @@ jobs:
 
       - name: Check Existing Instance or Launch 1 OCPU / 6 GB
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           OCI_TENANCY: ${{ secrets.OCI_TENANCY }}
           AD_NAME: ${{ secrets.AD_NAME }}
           IMAGE_ID: ${{ secrets.IMAGE_ID }}
@@ -84,6 +88,10 @@ jobs:
 
           if [ "$LAUNCH_RC" -eq 0 ]; then
             echo "Instance launch accepted by OCI."
+            gh issue create \
+              --title "frigate-mumbai is LIVE on Oracle Cloud" \
+              --body "Oracle Cloud accepted the launch in ap-mumbai-1. Open Compute -> Instances to copy the public IP and disable the retry workflow." \
+              --assignee LeoTomy || true
             exit 0
           fi
 
