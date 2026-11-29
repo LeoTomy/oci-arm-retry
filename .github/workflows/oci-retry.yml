@@ -8,6 +8,10 @@ on:
 permissions:
   issues: write
 
+concurrency:
+  group: oci-arm-launch
+  cancel-in-progress: false
+
 jobs:
   launch-arm:
     runs-on: ubuntu-latest
