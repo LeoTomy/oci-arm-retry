@@ -1,33 +1,4 @@
-name: OCI Ampere A1 Retry
-
-on:
-  schedule:
-    - cron: '*/5 * * * *'
-  workflow_dispatch:
-
-jobs:
-  launch-arm:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Install OCI CLI
-        run: pip install --quiet oci-cli
-
-      - name: Configure OCI Credentials
-        run: |
-          mkdir -p ~/.oci
-          printf "%s\n" "${{ secrets.OCI_KEY_CONTENT }}" > ~/.oci/oci_api_key.pem
-          chmod 600 ~/.oci/oci_api_key.pem
-          cat << 'EOF' > ~/.oci/config
-          [DEFAULT]
-          user=${{ secrets.OCI_USER }}
-          fingerprint=${{ secrets.OCI_FINGERPRINT }}
-          tenancy=${{ secrets.OCI_TENANCY }}
-          region=${{ secrets.OCI_REGION }}
-          key_file=~/.oci/oci_api_key.pem
-          EOF
-          chmod 600 ~/.oci/config
-
-      - name: Check Existing Instance or Launch 1 OCPU / 6 GB
+- name: Check Existing Instance or Launch 1 OCPU / 6 GB
         run: |
           EXISTING=$(oci compute instance list \
             --compartment-id "${{ secrets.OCI_TENANCY }}" \
@@ -40,7 +11,8 @@ jobs:
             exit 0
           fi
 
-          oci compute instance launch \
+          set +e
+          OUT=$(oci compute instance launch \
             --availability-domain "${{ secrets.AD_NAME }}" \
             --compartment-id "${{ secrets.OCI_TENANCY }}" \
             --shape "VM.Standard.A1.Flex" \
@@ -50,4 +22,20 @@ jobs:
             --subnet-id "${{ secrets.SUBNET_ID }}" \
             --assign-public-ip true \
             --boot-volume-size-in-gbs 150 \
-            --metadata "{\"ssh_authorized_keys\":\"${{ secrets.SSH_PUBLIC_KEY }}\"}"
+            --metadata "{\"ssh_authorized_keys\":\"${{ secrets.SSH_PUBLIC_KEY }}\"}" 2>&1)
+          RC=$?
+          set -e
+
+          echo "$OUT"
+
+          if [ "$RC" -eq 0 ]; then
+            echo "Instance launch accepted by OCI."
+            exit 0
+          fi
+
+          if echo "$OUT" | grep -qiE "OutOfHostCapacity|ServiceError"; then
+            echo "OCI rejected launch (likely capacity or service error). Will retry on next schedule."
+            exit 0
+          fi
+
+          exit "$RC"
