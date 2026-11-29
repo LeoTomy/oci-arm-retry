@@ -13,58 +13,86 @@ jobs:
         run: pip install --quiet oci-cli
 
       - name: Configure OCI Credentials
+        env:
+          OCI_USER: ${{ secrets.OCI_USER }}
+          OCI_FINGERPRINT: ${{ secrets.OCI_FINGERPRINT }}
+          OCI_TENANCY: ${{ secrets.OCI_TENANCY }}
+          OCI_REGION: ${{ secrets.OCI_REGION }}
+          OCI_KEY_CONTENT: ${{ secrets.OCI_KEY_CONTENT }}
         run: |
           mkdir -p ~/.oci
-          printf "%s\n" "${{ secrets.OCI_KEY_CONTENT }}" > ~/.oci/oci_api_key.pem
+          printf "%s\n" "$OCI_KEY_CONTENT" > ~/.oci/oci_api_key.pem
           chmod 600 ~/.oci/oci_api_key.pem
-          cat << 'EOF' > ~/.oci/config
+          cat << EOF > ~/.oci/config
           [DEFAULT]
-          user=${{ secrets.OCI_USER }}
-          fingerprint=${{ secrets.OCI_FINGERPRINT }}
-          tenancy=${{ secrets.OCI_TENANCY }}
-          region=${{ secrets.OCI_REGION }}
+          user=$OCI_USER
+          fingerprint=$OCI_FINGERPRINT
+          tenancy=$OCI_TENANCY
+          region=$OCI_REGION
           key_file=~/.oci/oci_api_key.pem
           EOF
           chmod 600 ~/.oci/config
 
       - name: Check Existing Instance or Launch 1 OCPU / 6 GB
+        env:
+          OCI_TENANCY: ${{ secrets.OCI_TENANCY }}
+          AD_NAME: ${{ secrets.AD_NAME }}
+          IMAGE_ID: ${{ secrets.IMAGE_ID }}
+          SUBNET_ID: ${{ secrets.SUBNET_ID }}
+          SSH_PUBLIC_KEY: ${{ secrets.SSH_PUBLIC_KEY }}
         run: |
-          EXISTING=$(oci compute instance list \
-            --compartment-id "${{ secrets.OCI_TENANCY }}" \
+          echo "Secret lengths -> TENANCY:${#OCI_TENANCY} AD:${#AD_NAME} IMAGE:${#IMAGE_ID} SUBNET:${#SUBNET_ID} SSH:${#SSH_PUBLIC_KEY}"
+
+          set +e
+          LIST_OUT=$(oci compute instance list \
+            --compartment-id "$OCI_TENANCY" \
             --shape "VM.Standard.A1.Flex" \
             --query "data[?\"lifecycle-state\"!='TERMINATED'] | length(@)" \
-            --raw-output)
+            --raw-output 2>&1)
+          LIST_RC=$?
+          set -e
 
-          if [ "${EXISTING:-0}" -gt 0 ]; then
+          echo "List step exit code: $LIST_RC"
+          if [ "$LIST_RC" -ne 0 ]; then
+            echo "List step failed with output:"
+            echo "$LIST_OUT"
+            exit "$LIST_RC"
+          fi
+
+          echo "Existing non-terminated A1 instances: $LIST_OUT"
+          if [ "${LIST_OUT:-0}" -gt 0 ]; then
             echo "Ampere A1 instance already exists. Skipping launch."
             exit 0
           fi
 
+          METADATA_JSON=$(printf '{"ssh_authorized_keys":"%s"}' "$SSH_PUBLIC_KEY")
+
           set +e
-          OUT=$(oci compute instance launch \
-            --availability-domain "${{ secrets.AD_NAME }}" \
-            --compartment-id "${{ secrets.OCI_TENANCY }}" \
+          LAUNCH_OUT=$(oci compute instance launch \
+            --availability-domain "$AD_NAME" \
+            --compartment-id "$OCI_TENANCY" \
             --shape "VM.Standard.A1.Flex" \
             --shape-config '{"ocpus":1,"memoryInGBs":6}' \
             --display-name "frigate-mumbai" \
-            --image-id "${{ secrets.IMAGE_ID }}" \
-            --subnet-id "${{ secrets.SUBNET_ID }}" \
+            --image-id "$IMAGE_ID" \
+            --subnet-id "$SUBNET_ID" \
             --assign-public-ip true \
             --boot-volume-size-in-gbs 150 \
-            --metadata "{\"ssh_authorized_keys\":\"${{ secrets.SSH_PUBLIC_KEY }}\"}" 2>&1)
-          RC=$?
+            --metadata "$METADATA_JSON" 2>&1)
+          LAUNCH_RC=$?
           set -e
 
-          echo "$OUT"
+          echo "Launch step exit code: $LAUNCH_RC"
+          echo "$LAUNCH_OUT"
 
-          if [ "$RC" -eq 0 ]; then
+          if [ "$LAUNCH_RC" -eq 0 ]; then
             echo "Instance launch accepted by OCI."
             exit 0
           fi
 
-          if echo "$OUT" | grep -qiE "OutOfHostCapacity|ServiceError"; then
-            echo "OCI rejected launch (likely capacity or service error). Will retry on next schedule."
+          if echo "$LAUNCH_OUT" | grep -qiE "OutOfHostCapacity|InternalError|TooManyRequests"; then
+            echo "Capacity unavailable right now. Will retry on next 5-minute schedule."
             exit 0
           fi
 
-          exit "$RC"
+          exit "$LAUNCH_RC"
