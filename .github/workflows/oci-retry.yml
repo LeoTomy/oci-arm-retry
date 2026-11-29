@@ -41,13 +41,10 @@ jobs:
           SUBNET_ID: ${{ secrets.SUBNET_ID }}
           SSH_PUBLIC_KEY: ${{ secrets.SSH_PUBLIC_KEY }}
         run: |
-          echo "Secret lengths -> TENANCY:${#OCI_TENANCY} AD:${#AD_NAME} IMAGE:${#IMAGE_ID} SUBNET:${#SUBNET_ID} SSH:${#SSH_PUBLIC_KEY}"
-
           set +e
           LIST_OUT=$(oci compute instance list \
             --compartment-id "$OCI_TENANCY" \
-            --shape "VM.Standard.A1.Flex" \
-            --query "data[?\"lifecycle-state\"!='TERMINATED'] | length(@)" \
+            --query "data[?shape=='VM.Standard.A1.Flex' && \"lifecycle-state\"!='TERMINATED'] | length(@)" \
             --raw-output 2>&1)
           LIST_RC=$?
           set -e
